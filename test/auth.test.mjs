@@ -149,6 +149,7 @@ test('auth:/v1/models 无凭据 → 仍返回静态列表(keyless 行为保持)'
     const r = await s.proxy.get('/v1/models');
     assert.equal(r.status, 200);
     const json = await r.json();
-    assert.ok(json.data.length > 0);
+    assert.ok(json.data.length >= 100, `内置权威清单(${json.data.length} 个)`);
+    assert.ok(json.data.some(m => m.id === 'deepseek/deepseek-v4.1-flash' && m.plan === 'go'));
   } finally { await s.close(); }
 });

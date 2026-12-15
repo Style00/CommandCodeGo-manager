@@ -139,7 +139,7 @@ export interface FingerprintsInfo {
   keys: FingerprintKeyRow[];
 }
 
-// ── 账号用量(/alpha/billing + /alpha/usage 的管理侧投影) ──
+// ── 账号用量(/v1/billing + /v1/usage 的管理侧投影) ──
 export interface WindowLimit {
   used: number; cap: number; exceeded: boolean; resetAt: number;
 }

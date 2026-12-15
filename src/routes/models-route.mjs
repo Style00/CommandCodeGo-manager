@@ -12,7 +12,7 @@ async function handleModels(req, res) {
   const apiKey = auth && !auth.error ? auth.apiKey : null;
   const models = await fetchModels(apiKey);
   const now = nowUnix();
-  // plan(最低套餐)只在静态权威清单里有,动态列表不标注
+  // 动态目录带 minimumPlan 映射出的 plan;没有时用静态权威清单兜底
   const planOf = new Map(MODELS.map(m => [m.id, m.plan]));
   sendJSON(res, 200, {
     object: 'list',
@@ -21,7 +21,7 @@ async function handleModels(req, res) {
       object: 'model',
       created: now,
       owned_by: 'command-code',
-      plan: planOf.get(m.id) ?? null,
+      plan: m.plan ?? planOf.get(m.id) ?? null,
     })),
   });
 }

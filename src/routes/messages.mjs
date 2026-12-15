@@ -199,7 +199,7 @@ function convertAnthropicToOpenAI(anthropicReq) {
 
   // 3. Build OpenAI request
   const openaiReq = {
-    model: anthropicReq.model || 'deepseek/deepseek-v4-flash',
+    model: anthropicReq.model || 'deepseek/deepseek-v4.1-flash',
     messages: openaiMessages,
     max_tokens: anthropicReq.max_tokens || 64000,
     stream: anthropicReq.stream === true,

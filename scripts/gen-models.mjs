@@ -5,8 +5,9 @@
 import { spawnSync } from 'node:child_process';
 
 const version = process.argv[2] ?? 'latest';
-const meta = JSON.parse(spawnSync('npm', ['view', `command-code@${version}`, 'dist.tarball', '--json'],
-  { encoding: 'utf8' }).stdout.toString());
+const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const meta = JSON.parse(spawnSync(npmCmd, ['view', `command-code@${version}`, 'dist.tarball', '--json'],
+  { encoding: 'utf8', shell: process.platform === 'win32' }).stdout.toString());
 const tarball = Array.isArray(meta) ? meta.at(-1) : meta;
 if (typeof tarball !== 'string' || !tarball.startsWith('https://')) {
   console.error('无法解析 tarball 地址:', meta); process.exit(1);

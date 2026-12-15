@@ -224,7 +224,7 @@ async function handleChatCompletions(req, res) {
   const apiKey = auth.apiKey;
 
   const stream = openaiReq.stream === true;
-  const model = openaiReq.model || 'deepseek/deepseek-v4-flash';
+  const model = openaiReq.model || 'deepseek/deepseek-v4.1-flash';
   t.model = model; t.stream = stream;
   const completionId = `chatcmpl-${randomUUID().slice(0, 12)}`;
   const created = nowUnix();

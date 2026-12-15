@@ -1,4 +1,4 @@
-// 账号用量面板测试:mock 上游回放 /alpha/whoami、/alpha/billing/*、/alpha/usage/summary,
+// 账号用量面板测试:mock 上游回放 /v1/whoami、/v1/billing/*、/v1/usage/summary,
 // 验证快照纯读缓存、单/全刷新、月度模板条换算、上游鉴权头,以及服务启动即自动刷新。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import { setup, startMockUpstream, startProxy } from './helpers.mjs';
 
 const FUTURE = Date.now() + 90 * 60 * 1000; // 5h 窗口重置时刻(ms epoch)
 
-function usageUpstream() {
+function usageUpstream(planId = 'individual-go') {
   return {
     onRequest: (req, res, seen) => {
       const url = new URL(req.url, 'http://x');
@@ -18,11 +18,11 @@ function usageUpstream() {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(obj));
       };
-      if (url.pathname === '/alpha/whoami') {
+      if (url.pathname === '/v1/whoami') {
         assert.equal(url.searchParams.get('limits'), '1');
         return json({ success: true, user: { id: 'u1', name: 'Test User', email: 't@example.com', userName: 'testuser' }, org: null }), false;
       }
-      if (url.pathname === '/alpha/billing/credits') {
+      if (url.pathname === '/v1/billing/credits') {
         return json({
           credits: { belowThreshold: false, creditThreshold: 0, monthlyCredits: 8, purchasedCredits: 2, freeCredits: 1 },
           windowLimits: {
@@ -32,16 +32,16 @@ function usageUpstream() {
           },
         }), false;
       }
-      if (url.pathname === '/alpha/billing/subscriptions') {
+      if (url.pathname === '/v1/billing/subscriptions') {
         return json({
           success: true,
           data: {
-            status: 'active', planId: 'individual-go', cancelAtPeriodEnd: false,
+            status: 'active', planId, cancelAtPeriodEnd: false,
             currentPeriodStart: '2026-09-01T00:00:00.000Z', currentPeriodEnd: '2026-10-01T00:00:00.000Z',
           },
         }), false;
       }
-      if (url.pathname === '/alpha/usage/summary') {
+      if (url.pathname === '/v1/usage/summary') {
         assert.equal(url.searchParams.get('since'), '2026-09-01T00:00:00.000Z');
         return json({
           totalCount: 12, totalCost: 4, averageCost: 0.3333, successRate: 91.7,
@@ -73,7 +73,7 @@ test('account-usage:快照纯读缓存;单/全刷新回填;模板条与月度换
     const before = await (await s.proxy.get('/admin/api/account-usage')).json();
     assert.equal(before.rows.length, 3);
     assert.ok(before.rows.every(r => r.data === null && r.fetchedAt === null));
-    const alphaCalls = () => s.mock.seen.filter(x => x.url.startsWith('/alpha/')).length;
+    const alphaCalls = () => s.mock.seen.filter(x => x.url.startsWith('/v1/')).length;
     assert.equal(alphaCalls(), 0);
 
     // 2) 单账号刷新:回填该行,其余不动
@@ -108,9 +108,10 @@ test('account-usage:快照纯读缓存;单/全刷新回填;模板条与月度换
     assert.equal(d.period.periodBasis, 'billing-period');
 
     // 上游侧:刷新带了 CLI 身份头与 Bearer
-    const who = s.mock.seen.find(x => x.url.startsWith('/alpha/whoami'));
+    const who = s.mock.seen.find(x => x.url.startsWith('/v1/whoami'));
     assert.equal(who.headers.authorization, 'Bearer user_usage_key_1111');
     assert.equal(who.headers['x-cli-environment'], 'production');
+    assert.equal(who.headers['x-cli-surface'], 'cli');
     assert.ok(who.headers['x-command-code-version']);
     assert.equal(who.headers['user-agent'], 'cli');
 
@@ -145,11 +146,11 @@ test('account-usage:服务启动即自动刷新(开机即有数据,无需打开�
     // 启动 tick 是 fire-and-forget,本地 mock 亚秒级,给它一点时间
     await sleep(1500);
     const urls = mock.seen.map(x => x.url.split('?')[0]);
-    assert.ok(urls.includes('/alpha/whoami'), '启动即拉 whoami');
-    assert.ok(urls.includes('/alpha/billing/credits'));
-    assert.ok(urls.includes('/alpha/billing/subscriptions'));
-    assert.ok(urls.includes('/alpha/usage/summary'));
-    const who = mock.seen.find(x => x.url.startsWith('/alpha/whoami'));
+    assert.ok(urls.includes('/v1/whoami'), '启动即拉 whoami');
+    assert.ok(urls.includes('/v1/billing/credits'));
+    assert.ok(urls.includes('/v1/billing/subscriptions'));
+    assert.ok(urls.includes('/v1/usage/summary'));
+    const who = mock.seen.find(x => x.url.startsWith('/v1/whoami'));
     assert.equal(who.headers['authorization'], 'Bearer user_auto_refresh_001');
 
     // 快照纯读缓存,但缓存已被启动 tick 填充 —— 面板开机即有数据
@@ -178,11 +179,47 @@ test('account-usage:存量默认名自动迁移为 commandcode 账户名,自定�
   } finally { await s.close(); }
 });
 
+test('account-usage: whoami 瞬时连接失败自动重试,不再部分失败', async () => {
+  let whoamiHits = 0;
+  const base = usageUpstream();
+  const s = await setup({
+    onRequest: (req, res, seen) => {
+      if (req.url.startsWith('/v1/whoami')) {
+        whoamiHits++;
+        if (whoamiHits === 1) {
+          req.socket.destroy(); // 模拟启动首个请求连接被重置/超时
+          return false;
+        }
+      }
+      return base.onRequest(req, res, seen);
+    },
+  });
+  try {
+    const k = await (await s.proxy.post('/admin/api/upstream-keys', { name: 'acc1', apiKey: 'user_retry_key_1111' })).json();
+    const r = await (await s.proxy.post('/admin/api/account-usage/refresh', { id: k.id })).json();
+    assert.equal(whoamiHits, 2, '首次连接失败后重试一次');
+    assert.equal(r.failed, 0);
+    assert.equal(r.rows[0].error, null);
+    assert.equal(r.rows[0].data.whoami.userName, 'testuser');
+  } finally { await s.close(); }
+});
+
+test('account-usage: individual-go-v1 套餐同样映射为 Go / 月度总额 10', async () => {
+  const s = await setup(usageUpstream('individual-go-v1'));
+  try {
+    const k = await (await s.proxy.post('/admin/api/upstream-keys', { name: 'acc1', apiKey: 'user_usage_key_1111' })).json();
+    const r = await (await s.proxy.post('/admin/api/account-usage/refresh', { id: k.id })).json();
+    assert.equal(r.rows[0].data.plan.name, 'Go');
+    assert.equal(r.rows[0].data.credits.monthlyTotal, 10);
+    assert.equal(r.rows[0].data.credits.monthlyUsed, 2);
+  } finally { await s.close(); }
+});
+
 test('account-usage:上游全挂时行级 error,不影响其他账号', async () => {
   // onRequest 对计费端点一律 401
   const s = await setup({
     onRequest: (req, res) => {
-      if (req.url.startsWith('/alpha/')) {
+      if (req.url.startsWith('/v1/')) {
         res.writeHead(401, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: { message: 'session expired' } }));
         return false;

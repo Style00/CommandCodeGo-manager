@@ -120,6 +120,21 @@ test('#38 responses：pause_turn 报 status=incomplete', async () => {
   } finally { await s.close(); }
 });
 
+test('refusal：上游 content_filter → Anthropic refusal、OpenAI content_filter', async () => {
+  for (const reason of ['content_filter', 'content-filter', 'refusal']) {
+    let s = await setup({ ndjson: withFinish(reason) });
+    try {
+      const { json } = await anthropicNonStream(s);
+      assert.equal(json.stop_reason, 'refusal', `${reason} 是 CLI 的 refusal 族`);
+    } finally { await s.close(); }
+    s = await setup({ ndjson: withFinish(reason) });
+    try {
+      const { json } = await openaiNonStream(s);
+      assert.equal(json.choices[0].finish_reason, 'content_filter');
+    } finally { await s.close(); }
+  }
+});
+
 // ── ③ provider 报连接失败 ────────────────────────────────
 
 test('#38 chat：network-error 报 502 可重试（对齐 isNetworkFailureFinish）', async () => {

@@ -19,7 +19,7 @@ import {
 import { detectCliAuth, extractUserKeys } from '../cli-auth.mjs';
 import { listRequests, summarizeSince, summarizeLast24Hours } from '../store/requests.mjs';
 import { usageSummary } from '../store/usage.mjs';
-import { driftStatus } from '../protocol/upstream.mjs';
+import { driftStatus, CC_VERSION } from '../protocol/upstream.mjs';
 import { keyStateStore } from '../protocol/keystate.mjs';
 import { accountUsageSnapshot, refreshAccountUsage, pinAccount } from '../protocol/account-usage.mjs';
 import { clearWindowBlock } from '../protocol/window-state.mjs';
@@ -298,14 +298,16 @@ export function createAdminApi({ getInflight = () => 0 } = {}) {
         const upstream = await getUpstreamKeyById(Number(t[1]));
         if (!upstream) return end(res, 404, { error: 'upstream key not found or disabled' });
         // 探活必须走**校验鉴权**的端点:/provider/v1/models 对无效 key 也回 200 模型表,
-        // 死 key 会探活「成功」而请求全 401(issue #14)。/alpha/whoami 无效 key 回
+        // 死 key 会探活「成功」而请求全 401(issue #14)。/v1/whoami 无效 key 回
         // 401 UNAUTHORIZED,还能顺带带出账户名。
         try {
-          const r = await fetch(`${CFG.apiBase}/alpha/whoami?limits=1`, {
+          const r = await fetch(`${CFG.apiBase}/v1/whoami?limits=1`, {
             headers: {
               Authorization: `Bearer ${upstream.api_key}`,
               'User-Agent': 'cli',
+              'x-cli-surface': 'cli',
               'x-cli-environment': 'production',
+              'x-command-code-version': CC_VERSION,
               'x-project-slug': slugifyProjectPath(DEVICE_PROFILE.projectDir),
             },
             signal: AbortSignal.timeout(8000),

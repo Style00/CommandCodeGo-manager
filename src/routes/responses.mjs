@@ -489,7 +489,7 @@ async function handleResponses(req, res) {
   }
 
   const stream = chatReq.stream === true;
-  const model = chatReq.model || 'deepseek/deepseek-v4-flash';
+  const model = chatReq.model || 'deepseek/deepseek-v4.1-flash';
   t.model = model; t.stream = stream;
   const responseId = newResponsesId('resp_');
   const created = nowUnix();

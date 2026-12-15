@@ -5,11 +5,11 @@ import { CFG } from '../config.mjs';
 import { slugifyProjectPath, DEVICE_PROFILE } from './fingerprint.mjs';
 import { getSessionId } from './session.mjs';
 import { log, summarizeUpstreamError } from '../log.mjs';
-// 本代理**实际实现**的 wire 协议版本（对齐 command-code@1.53.1 源码）。
-// 真机发的永远是「形状 + 版本号」自洽的组合；如果版本号跟着 npm 走而形状没变，
-// 就变成「自称最新版、却说旧方言」—— 这比版本号过期更容易被行为分析挑出来。
-// 因此这里报的是协议版本，npm 上更新了只告警、不自动改。
-const CC_PROTOCOL_VERSION = '1.53.1';
+// 本代理**实际实现**的 wire 协议版本（对齐 command-code@1.96.2 源码）。
+// 上游在 1.96.0 起对 Go 套餐做了版本下限校验：x-command-code-version 低于 1.96.0
+// 会直接拒绝（"This version of Command Code is no longer supported"）。报更高版本号
+// 只为满足该下限；npm 上再更新仍只告警、不自动改，需人工复核 wire 形状后再同步。
+const CC_PROTOCOL_VERSION = '1.96.2';
 let CC_VERSION = CC_PROTOCOL_VERSION;
 const CC_VERSION_REFRESH_MS = 24 * 60 * 60 * 1000; // 24h — 检查一次是否发生漂移
 
@@ -128,6 +128,7 @@ function eventFinishReason(event, ctx) {
 function mapFinishReason(reason) {
   const r = String(reason ?? '').trim().toLowerCase();
   if (!r) return null;
+  if (r === 'refusal' || r === 'content_filter' || r === 'content-filter') return 'refusal';
   if (r === 'tool-calls' || r === 'tool_calls' || r === 'tool_use') return 'tool_calls';
   if (r === 'length' || r === 'max_tokens'
       || r === 'max_output_tokens' || r === 'model_context_window_exceeded') return 'length';
@@ -276,7 +277,7 @@ function mapCcEventError(event) {
 // ── 流式转发 ────────────────────────────────────────
 
 async function forwardToCC(body, apiKey, incomingHeaders = {}, signal, promptCacheKey) {
-  const url = `${CFG.apiBase}/alpha/generate`;
+  const url = `${CFG.apiBase}/v1/generate`;
   const traceparent = generateTraceparent();
   const sessionId = getSessionId(incomingHeaders, apiKey, promptCacheKey);
   // CLI 的 toWireThreadId：只有合法 UUID 才放进信封，否则整个键省略。
@@ -293,6 +294,7 @@ async function forwardToCC(body, apiKey, incomingHeaders = {}, signal, promptCac
   const headers = {
     'Content-Type': 'application/json',
     'User-Agent': 'cli',
+    'x-cli-surface': 'cli',
     'x-command-code-version': CC_VERSION,
     'x-cli-environment': 'production',
     'x-project-slug': slugifyProjectPath(DEVICE_PROFILE.projectDir),
@@ -319,9 +321,12 @@ async function forwardToCC(body, apiKey, incomingHeaders = {}, signal, promptCac
 // OpenAI 的 finish_reason 只有 stop | length | tool_calls | content_filter | function_call。
 // pause_turn 没有对应值：折成 'stop' 是谎报完成（正是要修的问题），
 // 折成 'length' 至少如实表达了「输出不完整」，下游的截断处理会做对的事。
+// refusal（含上游的 content_filter）在 Anthropic 侧是原生枚举，在 OpenAI 侧折成 content_filter。
 // (拆分说明:原在 Anthropic 转换段,但 chat/responses 路由也调用,移入本模块避免循环依赖。)
 function toOpenAIFinishReason(finishReason) {
-  return finishReason === 'pause_turn' ? 'length' : finishReason;
+  if (finishReason === 'pause_turn') return 'length';
+  if (finishReason === 'refusal') return 'content_filter';
+  return finishReason;
 }
 
 export {

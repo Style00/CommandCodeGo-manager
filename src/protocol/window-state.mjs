@@ -109,11 +109,11 @@ export function syncFromCredits(keyId, data) {
 //        for your plan. Your limit resets at <ISO>."}}        ← 真身,旧实现认不出
 //   429 {"error":{"code":"USAGE_EXCEEDED","rateLimit":{"window":"fiveHour","reset":<sec>}}}
 //   200 {"type":"start"} … {"type":"error","error":{"message":"You have no credits remaining…"}}
-const QUOTA_HINT = /(usage limit|no credits|credits remaining|credit balance|insufficient|quota|payment required|billing|limit resets|reached your [a-z ]*limit)/i;
+const QUOTA_HINT = /(usage limit|no credits|credits remaining|credit balance|credits? exhausted|premium.?credits?|insufficient|quota|payment required|billing|limit resets|reached your [a-z ]*limit)/i;
 // 信用(钱/额度池)而不是时间窗口 —— 决定持久语义与展示文案。
 // insufficient credits 必须在这里而不是只留在 QUOTA_HINT:400 的分类门槛就是本措辞面,
 // 且 kind=credit 才不会被 syncFromWindowLimits 的面板刷新当 usage 标记抖掉。
-const CREDIT_HINT = /(no credits|insufficient.?credits?|credits remaining|credit balance|payment required|insufficient.?quota|top ?up|add credits)/i;
+const CREDIT_HINT = /(no credits|insufficient.?credits?|credits remaining|credit balance|payment required|insufficient.?quota|top ?up|add credits|credits? exhausted|premium.?credits?)/i;
 // SSE/JSON 里的错误事件标记:200 响应只有命中它才继续分类(否则正常正文里恰好出现
 // "quota"/"usage limit" 就会被误判成耗尽,把好账户封掉)。
 export const ERROR_MARKER = /"type"\s*:\s*"error"|"isRetryable"|"success"\s*:\s*false|"error"\s*:\s*\{/;
@@ -155,6 +155,7 @@ export function classifyExhaustion(status, bodyText) {
   const win = rl && (rl.window === 'fiveHour' || rl.window === 'weekly') ? rl.window : null;
   const quotaish = [
     'USAGE_EXCEEDED', 'RATE_LIMITED', 'QUOTA_EXCEEDED', 'INSUFFICIENT_QUOTA', 'insufficient_quota',
+    'premium_credits_exhausted', 'PREMIUM_CREDITS_EXHAUSTED',
   ].includes(code) || QUOTA_HINT.test(hay);
   // 非额度类错误(Bad Request / 模型不可用 / 地区限制 / 校验失败)一律不轮转:
   // 换账户解决不了,还会把一套还好的密钥全封掉。

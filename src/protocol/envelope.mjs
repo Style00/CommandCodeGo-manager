@@ -164,7 +164,7 @@ function buildCcRequest(openaiReq) {
     mode: CFG.cliMode || 'agent',
     // threadId 需为合法 UUID，否则整键省略（CLI 的 toWireThreadId）—— 在 forwardToCC 拿到 sessionId 后补
     params: {
-      model: model || 'deepseek/deepseek-v4-flash',
+      model: model || 'deepseek/deepseek-v4.1-flash',
       messages: ccMessages,
       max_tokens: Math.min(max_tokens || 64000, 200000),
       stream: true,  // CC API 总是 stream

@@ -40,10 +40,10 @@ test('skills 发 null(CLI 形态),不是空串也不是缺键', () => {
   assert.equal(body.skills, null);
 });
 
-test('params 常量:CC API 总是 stream=true;model 缺省 deepseek/deepseek-v4-flash;max_tokens 缺省 64000', () => {
+test('params 常量:CC API 总是 stream=true;model 缺省 deepseek/deepseek-v4.1-flash;max_tokens 缺省 64000', () => {
   const body = buildCcRequest({ messages: [{ role: 'user', content: 'hi' }] });
   assert.equal(body.params.stream, true);
-  assert.equal(body.params.model, 'deepseek/deepseek-v4-flash');
+  assert.equal(body.params.model, 'deepseek/deepseek-v4.1-flash');
   assert.equal(body.params.max_tokens, 64000);
 });
 
@@ -216,11 +216,16 @@ test('wire:请求头对齐 CLI(User-Agent=cli、x-cli-environment、x-project-sl
       { model: 'm', messages: [{ role: 'user', content: 'hi' }] }, AUTH);
     const h = s.mock.lastGenerate().headers;
     assert.equal(h['user-agent'], 'cli');
+    assert.equal(h['x-cli-surface'], 'cli');
     assert.equal(h['x-cli-environment'], 'production');
     assert.ok(h['x-project-slug']);
     assert.equal(h['authorization'], 'Bearer user_test');
     assert.equal(h['x-co-flag'], undefined);
     assert.ok(h['traceparent']); // 00-<32hex>-<16hex>-01
+    // 上游 1.96.0 起对 Go 套餐强制版本下限
+    const [maj, min] = h['x-command-code-version'].split('.').map(Number);
+    assert.ok(maj > 1 || (maj === 1 && min >= 96),
+      `x-command-code-version ${h['x-command-code-version']} must be >= 1.96.0`);
   } finally { await s.close(); }
 });
 

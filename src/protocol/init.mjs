@@ -20,6 +20,8 @@ async function ensureInitialized(apiKey, signal) {
     // 并行发两个预请求
     const headers = {
       'Content-Type': 'application/json',
+      'User-Agent': 'cli',
+      'x-cli-surface': 'cli',
       'x-cli-environment': 'production',
       'Authorization': `Bearer ${apiKey}`,
       'x-command-code-version': CC_VERSION,
@@ -30,7 +32,7 @@ async function ensureInitialized(apiKey, signal) {
     // 两个 fetch 的失败都被各自 catch 消化(只记 state 不外抛),所以用返回值收集本次
     // 尝试的真实成败 —— 中断(AbortError)也算未完成,一并交给短间隔重试。
     const results = await Promise.all([
-      fetch(`${CFG.apiBase}/alpha/fingerprint/record`, {
+      fetch(`${CFG.apiBase}/v1/fingerprint/record`, {
         method: 'POST', headers, signal,
         body: JSON.stringify(fingerprint),
       }).then(r => {
@@ -46,7 +48,7 @@ async function ensureInitialized(apiKey, signal) {
         return false;
       }),
 
-      fetch(`${CFG.apiBase}/alpha/lifecycle-events`, {
+      fetch(`${CFG.apiBase}/v1/lifecycle-events`, {
         method: 'POST', headers, signal,
         body: JSON.stringify({
           eventType: 'cli_session_exists',

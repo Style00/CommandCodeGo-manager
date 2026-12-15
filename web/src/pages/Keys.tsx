@@ -115,7 +115,7 @@ function UpstreamPanel({ rows, clients, reload }: {
   const testKey = async (k: UpstreamKey) => {
     setTestingId(k.id);
     try {
-      // 走 /alpha/whoami 真鉴权:旧的 /provider/v1/models 对无效 key 也回 200,
+      // 走 /v1/whoami 真鉴权:旧的 /provider/v1/models 对无效 key 也回 200,
       // 死 key 会「探活成功」而请求全 401(issue #14)
       const r = await api<{ ok: boolean; status?: number; userName?: string | null; email?: string | null; error?: string }>(
         `/admin/api/upstream-keys/${k.id}/test`, { method: 'POST' });

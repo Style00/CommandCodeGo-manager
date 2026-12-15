@@ -35,8 +35,8 @@ const mock = await startMockUpstream({
     const auth = req.headers['authorization'];
     const isA = auth === `Bearer ${KEY_A}`;
     // 账号用量四连:让 refresh 能把运行时标记收敛掉
-    if (req.url.startsWith('/alpha/billing/credits') || req.url.startsWith('/alpha/whoami')
-      || req.url.startsWith('/alpha/billing/subscriptions') || req.url.startsWith('/alpha/usage/summary')) {
+    if (req.url.startsWith('/v1/billing/credits') || req.url.startsWith('/v1/whoami')
+      || req.url.startsWith('/v1/billing/subscriptions') || req.url.startsWith('/v1/usage/summary')) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         // 只有 A 会没额度:B 永远健康,否则延迟刷新会把两个账户一起封掉
@@ -101,7 +101,7 @@ after(async () => {
 const chat = () => proxy.post('/v1/chat/completions',
   { model: 'm', messages: [{ role: 'user', content: 'hi' }] },
   { Authorization: `Bearer ${token}` });
-const genAuths = () => mock.seen.filter(s => s.url === '/alpha/generate').map(s => s.headers['authorization']);
+const genAuths = () => mock.seen.filter(s => s.url === '/v1/generate').map(s => s.headers['authorization']);
 const hitsA = () => genAuths().filter(a => a === `Bearer ${KEY_A}`).length;
 const rowA = async () => (await (await proxy.get('/admin/api/account-usage')).json()).rows.find(r => r.name === '账户A');
 const statusOf = (name) => {
@@ -220,6 +220,8 @@ test('classifyExhaustion 分类表(429/402/200)', async () => {
     ['200 校验错误', 200, '{"type":"error","error":{"message":"Invalid request error. HINT: Validation error: price"}}', null],
     ['200 正常正文里出现 quota', 200, '{"id":"x","choices":[{"message":{"content":"your quota usage limit was fine"}}]}', null],
     ['400 insufficient credits(issue #15)', 400, J({ error: { message: 'You have insufficient credits to make this request. Please purchase more credits to continue using the service.', type: 'invalid_request_error', code: 'BAD_REQUEST' } }), 'credit'],
+    ['400 premium_credits_exhausted(1.96)', 400, J({ error: { code: 'premium_credits_exhausted', message: 'Premium requests used up for this billing period.' } }), 'credit'],
+    ['400 model_not_in_plan(1.96)', 400, J({ error: { code: 'model_not_in_plan', message: 'This model requires a higher plan.' } }), null],
     ['400 一般 Bad Request', 400, J({ error: { message: 'Invalid request: max_tokens must be a positive integer', type: 'invalid_request_error', code: 'BAD_REQUEST' } }), null],
     ['400 无额度线索', 400, J({ error: { message: 'model not found' } }), null],
     ['400 空 body', 400, '', null],

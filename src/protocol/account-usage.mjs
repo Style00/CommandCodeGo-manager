@@ -1,6 +1,6 @@
 // 账号用量面板数据源:对齐 command-code CLI 的 fetchUsageData 四连请求
-// (dist 反查 @1.56.0):/alpha/whoami → /alpha/billing/credits + /alpha/billing/subscriptions
-// → /alpha/usage/summary?since=订阅当期开始。产出三个维度的数据:
+// (dist 反查 @1.56.0):/v1/whoami → /v1/billing/credits + /v1/billing/subscriptions
+// → /v1/usage/summary?since=订阅当期开始。产出三个维度的数据:
 //   · 模板条(5 小时滚动 / 周):credits 响应的 windowLimits,used/cap 均为「条」数;
 //   · 模板条(月度):credits 只给剩余 monthlyCredits,需按套餐总额表换算已用;
 //   · 信用余额与期账累计:credits 三池余额 + usage/summary 的当期统计。
@@ -26,12 +26,14 @@ function accountDisplayName(whoami) {
 // 套餐 → 月度信用总额(CLI 的 Xn 表):月度模板条的上限从这里来。
 // credits 接口只报剩余;未知套餐(上游新档位)时 total=null,前端退化为只显示剩余。
 const PLAN_TOTAL_CREDITS = {
-  'individual-go': 10, 'individual-goat': 70, 'individual-pro': 30, 'individual-pro-v1': 80,
+  'individual-go': 10, 'individual-go-v1': 10,
+  'individual-goat': 70, 'individual-pro': 30, 'individual-pro-v1': 80,
   'individual-provider': 15, 'individual-max': 150, 'individual-ultra': 300, 'teams-pro': 40,
 };
 // CLI 的 er 表:套餐 id → 展示名。
 const PLAN_DISPLAY = {
-  'individual-go': 'Go', 'individual-goat': 'GOAT', 'individual-pro': 'Pro', 'individual-pro-v1': 'Pro',
+  'individual-go': 'Go', 'individual-go-v1': 'Go',
+  'individual-goat': 'GOAT', 'individual-pro': 'Pro', 'individual-pro-v1': 'Pro',
   'individual-provider': 'Provider', 'individual-max': 'Max', 'individual-ultra': 'Ultra', 'teams-pro': 'Teams Pro',
 };
 
@@ -39,25 +41,57 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 // 与 generate 转发同一套 CLI 身份头(User-Agent/x-cli-environment/版本/项目 slug),
 // 避免管理面板的计费查询在指纹维度上脱离「这是同一个 CLI」的自洽性。
-async function usageGet(path, params, apiKey) {
+async function usageGet(path, params, apiKey, attempt = 1) {
   const qs = params
     ? '?' + new URLSearchParams(Object.entries(params).filter(([, v]) => v != null)).toString()
     : '';
-  const res = await fetch(`${CFG.apiBase}${path}${qs}`, {
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'User-Agent': 'cli',
-      'x-cli-environment': 'production',
-      'x-command-code-version': CC_VERSION,
-      'x-project-slug': slugifyProjectPath(DEVICE_PROFILE.projectDir),
-    },
-    // /alpha 计费四件套走的是上游业务后端而非边缘缓存,上游繁忙时实测 TTFB 15s+
-    // (2026-09-30 抓包:whoami 15.4s / subscriptions 15.2s,均正常返回 200)。
-    // 10s 会把「慢但成功」误杀成全端点超时(管理页「部分失败」黄条),放宽到 30s。
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  try {
+    const res = await fetch(`${CFG.apiBase}${path}${qs}`, {
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'User-Agent': 'cli',
+        'x-cli-surface': 'cli',
+        'x-cli-environment': 'production',
+        'x-command-code-version': CC_VERSION,
+        'x-project-slug': slugifyProjectPath(DEVICE_PROFILE.projectDir),
+        ...(CFG.zdr ? { 'x-cmd-zdr': '1' } : {}),
+      },
+      // /alpha 计费四件套走的是上游业务后端而非边缘缓存,上游繁忙时实测 TTFB 15s+
+      // (2026-09-30 抓包:whoami 15.4s / subscriptions 15.2s,均正常返回 200)。
+      // 10s 会把「慢但成功」误杀成全端点超时(管理页「部分失败」黄条),放宽到 30s。
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (e) {
+    // Node fetch 的连接/套接字错误只抛 TypeError("fetch failed"),真实原因在 cause。
+    // 启动后首个请求偶发连接超时(实测 UND_ERR_CONNECT_TIMEOUT 10s),紧接着的请求即成功;
+    // 对这类瞬时网络错误重试,避免 whoami 单端点失败被标成「部分失败」。
+    if (attempt < 3 && isTransientFetchError(e)) {
+      log('warn', 'Account usage request failed, retrying', {
+        path, attempt, error: describeFetchError(e),
+      });
+      await new Promise(r => setTimeout(r, attempt === 1 ? 500 : 1500));
+      return usageGet(path, params, apiKey, attempt + 1);
+    }
+    throw new Error(describeFetchError(e));
+  }
+}
+
+function describeFetchError(e) {
+  const cause = e?.cause;
+  if (!cause) return e?.message || String(e);
+  const detail = [cause.code, cause.message].filter(Boolean).join(': ');
+  return detail ? `${e.message} (${detail})` : e.message;
+}
+
+function isTransientFetchError(e) {
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return false;
+  const code = e?.cause?.code;
+  if (code) {
+    return /^(UND_ERR_(CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT|SOCKET|CLOSED)|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|EAI_AGAIN|ENOTFOUND|EHOSTUNREACH|ENETUNREACH)$/.test(code);
+  }
+  return e instanceof TypeError && e.message === 'fetch failed';
 }
 
 /** 拉取单账号全量用量。返回 { data, errors }:端点级失败进 errors(不抛),硬异常向上抛。 */
@@ -66,19 +100,19 @@ async function fetchAccountUsage(apiKey) {
 
   // 先 whoami 拿 orgId —— 团队账号后续三个接口都要带;个人账号为 null
   let whoami = null;
-  try { whoami = await usageGet('/alpha/whoami', { limits: '1' }, apiKey); }
+  try { whoami = await usageGet('/v1/whoami', { limits: '1' }, apiKey); }
   catch (e) { errors.push(`whoami: ${e.message}`); }
   const orgId = whoami?.org?.id ?? null;
 
   const [creditsBody, subsBody] = await Promise.all([
-    usageGet('/alpha/billing/credits', { orgId }, apiKey).catch(e => { errors.push(`credits: ${e.message}`); return null; }),
-    usageGet('/alpha/billing/subscriptions', { orgId }, apiKey).catch(e => { errors.push(`subscriptions: ${e.message}`); return null; }),
+    usageGet('/v1/billing/credits', { orgId }, apiKey).catch(e => { errors.push(`credits: ${e.message}`); return null; }),
+    usageGet('/v1/billing/subscriptions', { orgId }, apiKey).catch(e => { errors.push(`subscriptions: ${e.message}`); return null; }),
   ]);
 
   // 期账累计:since = 订阅当期开始(订阅接口失败时缺 since,上游回落自身默认口径)
   const since = subsBody?.data?.currentPeriodStart ?? null;
   let summary = null;
-  try { summary = await usageGet('/alpha/usage/summary', { orgId, since }, apiKey); }
+  try { summary = await usageGet('/v1/usage/summary', { orgId, since }, apiKey); }
   catch (e) { errors.push(`summary: ${e.message}`); }
 
   const sub = subsBody?.data ?? null;

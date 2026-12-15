@@ -44,7 +44,7 @@ Command Code 订阅反向代理:把 [Command Code](https://commandcode.ai)(含 $
 
 - OpenAI Chat Completions + Responses + Anthropic Messages 三端点,流式(SSE)与非流式
 - 工具调用、多模态图片输入、`reasoning_effort`、缓存命中计量、thinking 签名伪装
-- 每个 key 确定性设备指纹(同 key 恒定同设备),对齐官方 CLI 1.53.1 的流量形态;管理界面「设备指纹」页可视化查验伪造形态与上报结果
+- 每个 key 确定性设备指纹(同 key 恒定同设备),对齐官方 CLI 1.96.2 的流量形态;管理界面「设备指纹」页可视化查验伪造形态与上报结果
 - 零输出 / 连续超时响应转 429,让下游 SDK 自动重试;客户端断连时真实中止上游
 - 客户端密钥体系:`sk-ccp-*` 密钥(哈希存储、显式绑定上游 key、可吊销);也支持 `user_*` 直通
 - Web 管理界面(免登录,仅回环可用):实时请求日志(SSE)、用量聚合、密钥管理、协议漂移告警;「账号用量」面板矩阵展示每个账号的模板条(5 小时滚动 / 周 / 月度)、信用余额与期账累计,支持单账号或全部刷新、一键固定当前承接账号,数据每 5 分钟自动刷新
@@ -84,7 +84,7 @@ Command Code 订阅反向代理:把 [Command Code](https://commandcode.ai)(含 $
 
 ## 模型价目与花销
 
-模型页把官方公开价目($/1M 输入 / 输出 / 缓存读,71 个模型)与本代理近 30 天的
+模型页把官方公开价目($/1M 输入 / 输出 / 缓存读,116 个模型)与本代理近 30 天的
 真实用量合在一起:每个模型的单价、上下文、最低套餐一目了然,用过的模型直接算出
 **参考成本**并按成本排序,顶部汇总近 30 天总成本 / 请求数 / tokens——
 哪个模型便宜好用,选型不再靠猜(参考成本 = 单价 × 本地 token 计量,订阅内实际按信用扣减)。
@@ -268,7 +268,7 @@ npm test                   # 92 个测试(mock 上游,无需真实 key)
 1. **已安装 commandcode 命令行并登录过**(Go 订阅用户的推荐路径):打开管理界面「密钥管理」,
    软件会自动检测本机 CLI 登录(`~/.commandcode/auth.json`),点「一键导入」即可——
    Go 套餐没有 Provider API 权限,但 CLI 使用的 `user_*` 密钥在代理所走的
-   `/alpha/generate` 端点上完全可用,这正是本软件能把 Go 订阅反代出来的原因。
+   `/v1/generate` 端点上完全可用,这正是本软件能把 Go 订阅反代出来的原因。
    注意:检测的是**代理进程所在机器**的文件系统——服务器/Docker 部署时需把宿主机的
    凭证目录挂载进容器(见「方式三」),在你自己电脑上 `cmd login` 是检测不到的;
    不方便挂载就直接用「批量导入」,效果相同。
@@ -305,7 +305,7 @@ npm test                   # 92 个测试(mock 上游,无需真实 key)
 ```bash
 curl http://127.0.0.1:3050/v1/chat/completions \
   -H 'Authorization: Bearer sk-ccp-xxxx' -H 'Content-Type: application/json' \
-  -d '{"model":"deepseek/deepseek-v4-flash","messages":[{"role":"user","content":"你好"}]}'
+  -d '{"model":"deepseek/deepseek-v4.1-flash","messages":[{"role":"user","content":"你好"}]}'
 ```
 
 ### OpenAI SDK / 任意 OpenAI 兼容客户端
