@@ -364,8 +364,8 @@ key 填 `sk-ccp-*` 客户端密钥(或上游 `user_*`,直通模式默认开启)�
 | `CCP_DATA_DIR` | 脚本同级 `data/` | 数据目录(SQLite 库、配置) |
 | `CC_MAX_BODY_MB` | `100` | 请求体上限(MB) |
 | `CC_MAX_INFLIGHT` | `0`(不限) | 在途请求数上限,超限 503 + Retry-After |
-| `CC_STREAM_IDLE_MS` | `30000` | 流式读空闲超时 |
-| `CC_NONSTREAM_IDLE_MS` | `90000` | 非流式读空闲超时 |
+| `CC_STREAM_IDLE_MS` | `300000` | 流式读空闲超时(5 分钟) |
+| `CC_NONSTREAM_IDLE_MS` | `900000` | 非流式读空闲超时(15 分钟) |
 | `CC_CLIENT_DRAIN_TIMEOUT_MS` | `0`(关) | 客户端不读响应时的排空超时 |
 | `CC_KEEPALIVE_TIMEOUT_MS` | `65000` | keep-alive(反代侧须小于它) |
 
