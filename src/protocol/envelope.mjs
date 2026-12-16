@@ -60,7 +60,7 @@ function buildCcRequest(openaiReq) {
     if (msg.role === 'assistant' && msg.tool_calls) {
       for (const tc of msg.tool_calls) {
         if (tc.id) {
-          toolNameMap[tc.id] = tc.function?.name || '';
+          toolNameMap[tc.id] = toWireToolName(tc.function?.name || '');
         }
       }
     }
@@ -113,7 +113,7 @@ function buildCcRequest(openaiReq) {
           parts.push({
             type: 'tool-call',
             toolCallId: tc.id,
-            toolName: tc.function?.name || '',
+            toolName: toWireToolName(tc.function?.name || ''),
             input: (typeof tc.function?.arguments === 'string' ? tryParseJSON(tc.function.arguments) : (tc.function?.arguments || {})),
           });
         }
@@ -126,7 +126,7 @@ function buildCcRequest(openaiReq) {
         content: [{
           type: 'tool-result',
           toolCallId: msg.tool_call_id,
-          toolName: toolNameMap[msg.tool_call_id] || msg.name || '',
+          toolName: toolNameMap[msg.tool_call_id] || toWireToolName(msg.name || ''),
           output: { type: 'text', value: toWireToolOutputValue(msg.content) },
         }],
       };

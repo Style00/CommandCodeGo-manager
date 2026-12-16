@@ -53,6 +53,37 @@ test('error 事件没有 statusCode → 回落 502（保持原行为）', async 
   } finally { await s.close(); }
 });
 
+test('error 事件 isRetryable=false / 终止措辞 → 400，不再回落 502 让下游重试', async () => {
+  const cases = [
+    '{"type":"error","error":{"message":"model_not_in_plan","isRetryable":false}}',
+    '{"type":"error","error":{"message":"premium_credits_exhausted"}}',
+    '{"type":"error","error":{"message":"you have insufficient credits"}}',
+  ];
+  for (const line of cases) {
+    const s = await setup({ ndjson: ['{"type":"text-start"}', line] });
+    try {
+      const r = await s.proxy.post('/v1/chat/completions', CHAT, AUTH);
+      const j = await r.json();
+      assert.equal(r.status, 400, line);
+      assert.equal(j.error.type, 'invalid_request_error');
+      assert.equal(j.error.retryable, false);
+    } finally { await s.close(); }
+  }
+});
+
+test('error 字段直接是字符串 → 保留原文（对齐 CLI readStreamErrorEvent）', async () => {
+  const s = await setup({ ndjson: [
+    '{"type":"text-start"}',
+    '{"type":"error","error":"upstream exploded"}',
+  ] });
+  try {
+    const r = await s.proxy.post('/v1/chat/completions', CHAT, AUTH);
+    const j = await r.json();
+    assert.equal(r.status, 502);
+    assert.equal(j.error.message, 'upstream exploded');
+  } finally { await s.close(); }
+});
+
 test('message 里的 "<NNN>" 前缀优先于 statusCode（对齐 CLI 的取值链）', async () => {
   const s = await setup({ ndjson: [
     '{"type":"text-start"}',

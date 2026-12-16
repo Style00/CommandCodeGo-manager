@@ -109,6 +109,20 @@ test('工具名按 CLI 别名表重写:bash_output→shell_output、tool_search�
   assert.equal(body.params.tools[1].name, 'search_tools');
 });
 
+test('工具名别名同时应用于 tool-call 历史与 tool-result(定义/历史一致)', () => {
+  const body = buildCcRequest({ model: 'm', messages: [
+    { role: 'assistant', tool_calls: [
+      { id: 'call_1', type: 'function', function: { name: 'read_multiple_files', arguments: '{}' } },
+    ] },
+    { role: 'tool', tool_call_id: 'call_1', name: 'read_multiple_files', content: 'ok' },
+  ], tools: [
+    { type: 'function', function: { name: 'read_multiple_files', parameters: {} } },
+  ] });
+  assert.equal(body.params.tools[0].name, 'read_file');
+  assert.equal(body.params.messages[0].content[0].toolName, 'read_file');
+  assert.equal(body.params.messages[1].content[0].toolName, 'read_file');
+});
+
 test('image_url(data URI)→ CC image 块,带 mimeType;非 data URI 不带 mimeType', () => {
   const body = buildCcRequest({ model: 'm', messages: [{ role: 'user', content: [
     { type: 'text', text: '看图' },

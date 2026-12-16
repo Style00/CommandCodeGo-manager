@@ -245,8 +245,14 @@ function upstreamErrorType(mapped) {
 }
 
 function mapCcEventError(event) {
-  const message = event.error?.message || event.message || 'Unknown CC error';
-  const code = event.error?.code || event.code || null;
+  // CLI 的 readStreamErrorEvent 兼容 error 为字符串的旧形态；
+  // 只读 .message 会把这类错误落成 "Unknown CC error"。
+  const rawError = event.error;
+  const errorObject = rawError && typeof rawError === 'object' ? rawError : null;
+  const message = (typeof rawError === 'string' && rawError)
+    ? rawError
+    : (errorObject?.message || event.message || 'Unknown CC error');
+  const code = errorObject?.code || event.code || null;
   // 上游 error 事件除了 message 还可能自带 statusCode / isRetryable ——
   // CLI 的 readStreamErrorEvent 读的正是这两个字段，取值链是
   //   parseEmbeddedErrorJSON(message)?.status ?? error.statusCode ?? null
@@ -256,7 +262,27 @@ function mapCcEventError(event) {
   const statusMatch = message.match(/^<(\d{3})>/);
   const reportedStatus = statusMatch
     ? Number(statusMatch[1])
-    : (Number.isInteger(event.error?.statusCode) ? event.error.statusCode : null);
+    : (Number.isInteger(errorObject?.statusCode) ? errorObject.statusCode : null);
+  // 对齐 CLI 1.96.2 的 isStreamErrorRetryable：无显式 statusCode 时，
+  // isRetryable=false 或命中终止措辞(premium_credits_exhausted / model_not_in_plan /
+  // insufficient credits)属于不可重试错误，不能回落成 502 让下游无意义重试。
+  const terminal = errorObject?.isRetryable === false
+    || /(premium_credits_exhausted|model_not_in_plan|insufficient credits)/i.test(message);
+  if (reportedStatus === null && terminal) {
+    return {
+      status: 400,
+      code,
+      reportedStatus,
+      body: {
+        error: {
+          message,
+          type: 'invalid_request_error',
+          ...(code ? { code } : {}),
+          retryable: false,
+        },
+      },
+    };
+  }
   const ccStatus = reportedStatus ?? 502;
   const mapped = CC_STATUS_MAP[ccStatus] || { status: 502, type: 'upstream_error' };
 
